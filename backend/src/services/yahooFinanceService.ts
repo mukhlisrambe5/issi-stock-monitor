@@ -73,6 +73,11 @@ class YahooFinanceService {
           interval: interval as any
         });
 
+        if (!result || !Array.isArray(result)) {
+          logger.warn(`No historical data found for ${symbol}`);
+          return [];
+        }
+
         return result.map((item: any) => ({
           date: item.date,
           open: item.open,
@@ -95,6 +100,11 @@ class YahooFinanceService {
         logger.info(`Fetching quote for ${symbol}`);
         
         const quote = await yahooFinance.quote(symbol);
+        
+        if (!quote || !quote.symbol) {
+          logger.warn(`No quote data found for ${symbol}`);
+          throw new Error(`No quote data found for ${symbol}`);
+        }
         
         return {
           symbol: quote.symbol,

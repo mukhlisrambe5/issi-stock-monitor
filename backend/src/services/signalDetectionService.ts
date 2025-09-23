@@ -1,6 +1,6 @@
 import { TechnicalIndicators, TechnicalIndicatorResult } from './technicalIndicators.js';
 import { PriceData } from './yahooFinanceService.js';
-import { RiskProfileParams, getActiveRiskProfile } from '../config/riskProfiles.js';
+import { RiskProfileParams, getActiveRiskProfile, RISK_PROFILES } from '../config/riskProfiles.js';
 import { logger } from '../utils/logger.js';
 
 export interface Signal {
@@ -47,7 +47,7 @@ class SignalDetectionService {
     }
   }
 
-  async detectSignals(ticker: string, priceData: PriceData[]): Promise<Signal[]> {
+  async detectSignals(ticker: string, priceData: PriceData[], onlyBestSignal: boolean = true): Promise<Signal[]> {
     if (priceData.length < 50) { // Need sufficient data for analysis
       logger.warn(`Insufficient data for ${ticker}: ${priceData.length} periods`);
       return [];
@@ -101,7 +101,8 @@ class SignalDetectionService {
           currentATRPct,
           currentCMF,
           currentOBVSlope,
-          buySignalA.score
+          buySignalA.score,
+          currentMA20
         ));
       }
 
@@ -115,7 +116,8 @@ class SignalDetectionService {
           currentATRPct,
           currentCMF,
           currentOBVSlope,
-          buySignalB.score
+          buySignalB.score,
+          currentMA20
         ));
       }
 
@@ -131,6 +133,7 @@ class SignalDetectionService {
           currentCMF,
           currentOBVSlope,
           sellSignalDistribution.score,
+          currentMA20,
           'Prioritas Exit'
         ));
       }
@@ -146,11 +149,22 @@ class SignalDetectionService {
           currentCMF,
           currentOBVSlope,
           sellSignalBreakdown.score,
+          currentMA20,
           'Prioritas'
         ));
       }
 
       logger.info(`Generated ${signals.length} signals for ${ticker}`);
+      
+      // Return only the best signal per ticker if requested (highest score)
+      if (onlyBestSignal && signals.length > 1) {
+        const bestSignal = signals.reduce((best, current) => 
+          current.score > best.score ? current : best
+        );
+        logger.info(`Filtered to best signal for ${ticker}: ${bestSignal.pattern} (score: ${bestSignal.score})`);
+        return [bestSignal];
+      }
+      
       return signals;
 
     } catch (error) {
@@ -295,6 +309,7 @@ class SignalDetectionService {
     cmf: number,
     obvSlope: number,
     score: number,
+    ma20: number,
     notes?: string
   ): Signal {
     const stopLossPercent = signalType === 'BUY' ? this.riskProfile.SL_PCT : -this.riskProfile.SL_PCT;
@@ -324,10 +339,38 @@ class SignalDetectionService {
       atrPct: Number(atrPct.toFixed(2)),
       cmf: Number(cmf.toFixed(3)),
       obvSlope: Number(obvSlope.toFixed(2)),
-      riskProfile: this.riskProfileName,
+      riskProfile: this.determineRiskProfile(atrPct, cmf, obvSlope, currentPrice, ma20),
       notes,
       timestamp: new Date()
     };
+  }
+
+  // Determine risk profile based on signal characteristics
+  private determineRiskProfile(atrPct: number, cmf: number, obvSlope: number, currentPrice: number, ma20: number): string {
+    const priceDistanceFromMA20 = Math.abs(currentPrice - ma20) / ma20 * 100;
+    
+    // Check KETAT criteria (most restrictive)
+    const ketakCriteria = RISK_PROFILES.KETAT;
+    if (
+      atrPct <= ketakCriteria.ATR_PCT_MAX &&
+      Math.abs(cmf) >= Math.abs(cmf > 0 ? ketakCriteria.CMF_MIN : ketakCriteria.CMF_MIN_NEG) &&
+      priceDistanceFromMA20 <= ketakCriteria.NEAR_MA20_PCT
+    ) {
+      return 'KETAT';
+    }
+    
+    // Check STANDAR criteria (moderate)
+    const standarCriteria = RISK_PROFILES.STANDAR;
+    if (
+      atrPct <= standarCriteria.ATR_PCT_MAX &&
+      Math.abs(cmf) >= Math.abs(cmf > 0 ? standarCriteria.CMF_MIN : standarCriteria.CMF_MIN_NEG) &&
+      priceDistanceFromMA20 <= standarCriteria.NEAR_MA20_PCT
+    ) {
+      return 'STANDAR';
+    }
+    
+    // Default to AGRESIF (most permissive)
+    return 'AGRESIF';
   }
 }
 

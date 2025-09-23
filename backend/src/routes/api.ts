@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { schedulerService } from '../services/schedulerService.js';
 import { notificationService } from '../services/notificationService.js';
 import { yahooFinanceService } from '../services/yahooFinanceService.js';
+import { signalDetectionService } from '../services/signalDetectionService.js';
 import { getActiveStockTickers } from '../config/issiTickers.js';
 import { RISK_PROFILES } from '../config/riskProfiles.js';
 import { db } from '../config/database.js';
@@ -44,8 +45,29 @@ router.get('/signals', (req, res) => {
             return;
           }
 
+          // Map snake_case to camelCase for frontend
+          const mappedSignals = (rows as any[]).map(row => ({
+            id: row.id,
+            ticker: row.ticker,
+            signalType: row.signal_type,
+            pattern: row.pattern,
+            recommendation: row.recommendation,
+            entryPrice: row.entry_price,
+            stopLoss: row.stop_loss,
+            takeProfitMin: row.take_profit_min,
+            takeProfitMax: row.take_profit_max,
+            score: row.score,
+            atrPct: row.atr_pct,
+            cmf: row.cmf,
+            obvSlope: row.obv_slope,
+            riskProfile: row.risk_profile,
+            notes: row.notes,
+            timestamp: row.created_at,
+            createdAt: row.created_at
+          }));
+
           res.json({
-            signals: rows,
+            signals: mappedSignals,
             pagination: {
               page,
               limit,
@@ -95,6 +117,10 @@ router.get('/quotes', async (req, res) => {
     
     const quotes = await yahooFinanceService.getBatchQuotes(paginatedTickers);
     
+    // Count successful quotes (price > 0)
+    const successfulQuotes = quotes.filter(quote => quote.price > 0);
+    const failedCount = quotes.length - successfulQuotes.length;
+    
     res.json({
       data: quotes,
       pagination: {
@@ -104,6 +130,12 @@ router.get('/quotes', async (req, res) => {
         totalPages,
         hasNext: page < totalPages,
         hasPrev: page > 1
+      },
+      stats: {
+        totalTickers: tickers.length,
+        requestedTickers: paginatedTickers.length,
+        successfulFetches: successfulQuotes.length,
+        failedFetches: failedCount
       }
     });
   } catch (error) {
@@ -469,12 +501,11 @@ router.get('/screener', async (req, res) => {
     const minScore = parseInt(req.query.minScore as string) || (scoreType === 'high' ? 70 : 0);
     const maxScore = parseInt(req.query.maxScore as string) || (scoreType === 'high' ? 100 : 40);
     
-    // For now, let's create mock data since stock_quotes table might not have data yet
-    // Get some sample tickers
-    const tickers = getActiveStockTickers().slice(0, 50); // Get first 50 tickers
+    // Get some sample tickers  
+    const tickers = getActiveStockTickers(); // Use all tickers instead of slice(0, 50)
     
-    // Try to get quotes from Yahoo Finance
-    const quotes = await yahooFinanceService.getBatchQuotes(tickers.slice(0, 20));
+    // Try to get quotes from Yahoo Finance - limit to first 100 for performance
+    const quotes = await yahooFinanceService.getBatchQuotes(tickers.slice(0, 100));
     
     // Filter based on mock technical analysis scores
     const mockScreenedStocks = quotes
@@ -523,6 +554,409 @@ router.get('/screener', async (req, res) => {
   } catch (error) {
     logger.error('Error in screener endpoint:', error);
     res.status(500).json({ error: 'Failed to fetch screener data' });
+  }
+});
+
+// Add sample signals for testing
+router.post('/add-sample-signals', async (req, res) => {
+  try {
+    const sampleSignals = [
+      {
+        ticker: 'BBCA.JK',
+        signal_type: 'BUY',
+        pattern: 'Akumulasi + Sideways',
+        recommendation: 'BUY',
+        entry_price: 10200,
+        stop_loss: 9690,
+        take_profit_min: 10710,
+        take_profit_max: 11220,
+        score: 85,
+        atr_pct: 2.3,
+        cmf: 0.15,
+        obv_slope: 12.5,
+        risk_profile: 'KETAT',
+        is_sent: 1,
+        created_at: new Date().toISOString()
+      },
+      {
+        ticker: 'BMRI.JK',
+        signal_type: 'BUY',
+        pattern: 'Shakeout',
+        recommendation: 'BUY',
+        entry_price: 5275,
+        stop_loss: 5012,
+        take_profit_min: 5538,
+        take_profit_max: 5801,
+        score: 78,
+        atr_pct: 3.1,
+        cmf: 0.08,
+        obv_slope: 8.2,
+        risk_profile: 'STANDAR',
+        is_sent: 1,
+        created_at: new Date(Date.now() - 3600000).toISOString()
+      },
+      {
+        ticker: 'ASII.JK',
+        signal_type: 'SELL',
+        pattern: 'Distribusi Panjang + Stagnan',
+        recommendation: 'SELL',
+        entry_price: 4580,
+        stop_loss: 4807,
+        take_profit_min: 4353,
+        take_profit_max: 4126,
+        score: 32,
+        atr_pct: 4.2,
+        cmf: -0.12,
+        obv_slope: -15.8,
+        risk_profile: 'AGRESIF',
+        is_sent: 1,
+        created_at: new Date(Date.now() - 7200000).toISOString()
+      },
+      {
+        ticker: 'TLKM.JK',
+        signal_type: 'BUY',
+        pattern: 'Akumulasi + Sideways',
+        recommendation: 'BUY',
+        entry_price: 3540,
+        stop_loss: 3363,
+        take_profit_min: 3717,
+        take_profit_max: 3894,
+        score: 82,
+        atr_pct: 2.8,
+        cmf: 0.22,
+        obv_slope: 18.7,
+        risk_profile: 'KETAT',
+        is_sent: 1,
+        created_at: new Date(Date.now() - 1800000).toISOString()
+      },
+      {
+        ticker: 'UNVR.JK',
+        signal_type: 'SELL',
+        pattern: 'Breakdown + Tekanan Jual',
+        recommendation: 'SELL',
+        entry_price: 2630,
+        stop_loss: 2762,
+        take_profit_min: 2498,
+        take_profit_max: 2366,
+        score: 28,
+        atr_pct: 3.5,
+        cmf: -0.18,
+        obv_slope: -22.3,
+        risk_profile: 'STANDAR',
+        is_sent: 1,
+        created_at: new Date(Date.now() - 5400000).toISOString()
+      }
+    ];
+
+    // Clear existing signals first
+    await new Promise<void>((resolve, reject) => {
+      db.run('DELETE FROM signals', (err) => {
+        if (err) {
+          logger.error('Error clearing signals:', err);
+          reject(err);
+        } else {
+          logger.info('Cleared existing signals');
+          resolve();
+        }
+      });
+    });
+
+    // Insert sample signals
+    const insertPromises = sampleSignals.map(signal => {
+      return new Promise<number>((resolve, reject) => {
+        const query = `
+          INSERT INTO signals (
+            ticker, signal_type, pattern, recommendation, entry_price,
+            stop_loss, take_profit_min, take_profit_max, score,
+            atr_pct, cmf, obv_slope, risk_profile, is_sent, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `;
+
+        db.run(query, [
+          signal.ticker,
+          signal.signal_type,
+          signal.pattern,
+          signal.recommendation,
+          signal.entry_price,
+          signal.stop_loss,
+          signal.take_profit_min,
+          signal.take_profit_max,
+          signal.score,
+          signal.atr_pct,
+          signal.cmf,
+          signal.obv_slope,
+          signal.risk_profile,
+          signal.is_sent,
+          signal.created_at
+        ], function(err) {
+          if (err) {
+            logger.error('Error inserting signal:', err);
+            reject(err);
+          } else {
+            logger.info(`Added signal for ${signal.ticker} (${signal.signal_type}) with ID: ${this.lastID}`);
+            resolve(this.lastID);
+          }
+        });
+      });
+    });
+
+    await Promise.all(insertPromises);
+
+    res.json({ 
+      message: 'Sample signals added successfully',
+      count: sampleSignals.length
+    });
+    
+  } catch (error) {
+    logger.error('Error adding sample signals:', error);
+    res.status(500).json({ error: 'Failed to add sample signals' });
+  }
+});
+
+// Real-time signal scanning endpoint
+router.post('/scan-realtime-signals', async (req, res) => {
+  try {
+    const { tickers: requestedTickers, limit, replaceExisting = true, onlyBestSignal = true } = req.body;
+    
+    // Use provided tickers or get a subset of all tickers
+    const allTickers = getActiveStockTickers();
+    const tickersToScan = requestedTickers && requestedTickers.length > 0 
+      ? requestedTickers 
+      : allTickers.slice(0, limit || 20); // Default to first 20 tickers
+
+    logger.info(`Starting real-time signal scan for ${tickersToScan.length} tickers`);
+
+    const realTimeSignals: any[] = [];
+    const errors: string[] = [];
+
+    // Process tickers in parallel with limit
+    const batchSize = 5; // Process 5 tickers at a time to avoid overwhelming API
+    for (let i = 0; i < tickersToScan.length; i += batchSize) {
+      const batch = tickersToScan.slice(i, i + batchSize);
+      
+      const batchPromises = batch.map(async (ticker) => {
+        try {
+          // Get historical data for technical analysis
+          const historicalData = await yahooFinanceService.getHistoricalData(ticker, '6mo', '1d');
+          
+          if (historicalData.length < 50) {
+            errors.push(`Insufficient data for ${ticker}: ${historicalData.length} periods`);
+            return null;
+          }
+
+          // Detect signals using the signal detection service
+          const signals = await signalDetectionService.detectSignals(ticker, historicalData, onlyBestSignal);
+          
+          return signals.length > 0 ? signals : null;
+        } catch (error) {
+          logger.error(`Error processing ${ticker}:`, error);
+          errors.push(`Failed to process ${ticker}: ${error}`);
+          return null;
+        }
+      });
+
+      const batchResults = await Promise.allSettled(batchPromises);
+      
+      batchResults.forEach((result, index) => {
+        if (result.status === 'fulfilled' && result.value) {
+          realTimeSignals.push(...result.value);
+        }
+      });
+
+      // Add small delay between batches to respect rate limits
+      if (i + batchSize < tickersToScan.length) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+
+    // Save real-time signals to database
+    if (realTimeSignals.length > 0) {
+      // Get unique tickers from new signals
+      const scannedTickers = [...new Set(realTimeSignals.map(signal => signal.ticker))];
+      
+      // Remove existing signals for these tickers to avoid duplicates
+      if (scannedTickers.length > 0 && replaceExisting) {
+        const placeholders = scannedTickers.map(() => '?').join(',');
+        await new Promise<void>((resolve, reject) => {
+          db.run(
+            `DELETE FROM signals WHERE ticker IN (${placeholders})`,
+            scannedTickers,
+            (err) => {
+              if (err) {
+                logger.error('Error removing existing signals for scanned tickers:', err);
+                reject(err);
+              } else {
+                logger.info(`Removed existing signals for ${scannedTickers.length} tickers to prevent duplicates`);
+                resolve();
+              }
+            }
+          );
+        });
+      }
+
+      const insertPromises = realTimeSignals.map(signal => {
+        return new Promise<number>((resolve, reject) => {
+          const query = `
+            INSERT INTO signals (
+              ticker, signal_type, pattern, recommendation, entry_price,
+              stop_loss, take_profit_min, take_profit_max, score,
+              atr_pct, cmf, obv_slope, risk_profile, is_sent, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `;
+
+          db.run(query, [
+            signal.ticker,
+            signal.signalType,
+            signal.pattern,
+            signal.recommendation,
+            signal.entryPrice,
+            signal.stopLoss,
+            signal.takeProfitMin,
+            signal.takeProfitMax,
+            signal.score,
+            signal.atrPct,
+            signal.cmf,
+            signal.obvSlope,
+            signal.riskProfile,
+            0, // is_sent = false for real-time signals
+            signal.timestamp.toISOString()
+          ], function(err) {
+            if (err) {
+              logger.error('Error inserting real-time signal:', err);
+              reject(err);
+            } else {
+              logger.info(`Added real-time signal for ${signal.ticker} (${signal.signalType}) with ID: ${this.lastID}`);
+              
+              // Send WhatsApp notification for new signal
+              notificationService.sendNotification(signal)
+                .then(results => {
+                  const successCount = results.filter(r => r.success).length;
+                  if (successCount > 0) {
+                    logger.info(`Notification sent successfully for ${signal.ticker} via ${successCount} platform(s)`);
+                  }
+                })
+                .catch(notificationError => {
+                  logger.error(`Notification failed for ${signal.ticker}:`, notificationError);
+                });
+              
+              resolve(this.lastID);
+            }
+          });
+        });
+      });
+
+      await Promise.all(insertPromises);
+    }
+
+    res.json({
+      message: 'Real-time signal scan completed',
+      scannedTickers: tickersToScan.length,
+      signalsFound: realTimeSignals.length,
+      errors: errors.length,
+      errorDetails: errors.slice(0, 5), // Only show first 5 errors
+      signals: realTimeSignals.map(signal => ({
+        ticker: signal.ticker,
+        signalType: signal.signalType,
+        pattern: signal.pattern,
+        score: signal.score,
+        entryPrice: signal.entryPrice
+      }))
+    });
+
+  } catch (error) {
+    logger.error('Error in real-time signal scanning:', error);
+    res.status(500).json({ error: 'Failed to scan real-time signals' });
+  }
+});
+
+// Clear all signals endpoint
+router.delete('/signals', async (req, res) => {
+  try {
+    await new Promise<void>((resolve, reject) => {
+      db.run('DELETE FROM signals', (err) => {
+        if (err) {
+          logger.error('Error clearing all signals:', err);
+          reject(err);
+        } else {
+          logger.info('All signals cleared successfully');
+          resolve();
+        }
+      });
+    });
+
+    res.json({ 
+      message: 'All signals cleared successfully' 
+    });
+    
+  } catch (error) {
+    logger.error('Error clearing signals:', error);
+    res.status(500).json({ error: 'Failed to clear signals' });
+  }
+});
+
+// Remove duplicate signals endpoint
+router.post('/signals/remove-duplicates', async (req, res) => {
+  try {
+    // Remove duplicates by keeping only the latest signal per ticker
+    await new Promise<void>((resolve, reject) => {
+      const query = `
+        DELETE FROM signals 
+        WHERE id NOT IN (
+          SELECT id FROM (
+            SELECT id, ticker, MAX(created_at) as latest_time
+            FROM signals 
+            GROUP BY ticker
+          ) as unique_signals
+        )
+      `;
+      
+      db.run(query, (err) => {
+        if (err) {
+          logger.error('Error removing duplicate signals:', err);
+          reject(err);
+        } else {
+          logger.info('Duplicate signals removed successfully');
+          resolve();
+        }
+      });
+    });
+
+    // Get count of remaining signals
+    const count = await new Promise<number>((resolve, reject) => {
+      db.get('SELECT COUNT(*) as count FROM signals', (err, row: any) => {
+        if (err) reject(err);
+        else resolve(row.count);
+      });
+    });
+
+    res.json({ 
+      message: 'Duplicate signals removed successfully',
+      remainingSignals: count
+    });
+    
+  } catch (error) {
+    logger.error('Error removing duplicates:', error);
+    res.status(500).json({ error: 'Failed to remove duplicates' });
+  }
+});
+
+// Test notification endpoint
+router.post('/test-notifications', async (req, res) => {
+  try {
+    logger.info('Testing notifications...');
+    const results = await notificationService.testNotifications();
+    
+    const response = {
+      message: 'Notification test completed',
+      results: results,
+      telegram: results.find(r => r.platform === 'telegram'),
+      whatsapp: results.find(r => r.platform === 'whatsapp')
+    };
+    
+    res.json(response);
+  } catch (error) {
+    logger.error('Error testing notifications:', error);
+    res.status(500).json({ error: 'Failed to test notifications' });
   }
 });
 

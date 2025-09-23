@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 
-const API_BASE_URL = 'http://localhost:5000/api';
+const API_BASE_URL = '/api';
 
 interface StockQuote {
   symbol: string;
@@ -71,7 +71,7 @@ export const Dashboard: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [pagination, setPagination] = useState<PaginationInfo>({
     page: 1,
-    limit: 10,
+    limit: 50, // Increased from 10 to 50
     total: 0,
     totalPages: 0,
     hasNext: false,
@@ -316,6 +316,9 @@ export const Dashboard: React.FC = () => {
                   <option value={10}>10 per page</option>
                   <option value={20}>20 per page</option>
                   <option value={50}>50 per page</option>
+                  <option value={100}>100 per page</option>
+                  <option value={200}>200 per page</option>
+                  <option value={500}>All stocks</option>
                 </select>
                 <button
                   onClick={() => navigate('/signals')}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { TrendingUp, TrendingDown, Clock, Target, Shield, AlertCircle } from 'lucide-react';
+import { TrendingUp, TrendingDown, Clock, Target, AlertCircle } from 'lucide-react';
 import moment from 'moment';
 
 interface SignalCardProps {
@@ -14,12 +14,12 @@ interface SignalCardProps {
     takeProfitMin: number;
     takeProfitMax: number;
     score: number;
-    atrPct: number;
-    cmf: number;
-    obvSlope: number;
-    riskProfile: string;
+    atrPct?: number;
+    cmf?: number;
+    obvSlope?: number;
+    riskProfile?: string;
     notes?: string;
-    timestamp: string;
+    timestamp?: string;
     createdAt?: string;
   };
 }
@@ -52,7 +52,8 @@ export const SignalCard: React.FC<SignalCardProps> = ({ signal }) => {
     return 'text-red-600 bg-red-100';
   };
 
-  const getRiskProfileColor = (profile: string) => {
+  const getRiskProfileColor = (profile: string | undefined) => {
+    if (!profile) return 'bg-gray-100 text-gray-800';
     switch (profile.toLowerCase()) {
       case 'ketat': return 'bg-blue-100 text-blue-800';
       case 'standar': return 'bg-purple-100 text-purple-800';
@@ -61,8 +62,10 @@ export const SignalCard: React.FC<SignalCardProps> = ({ signal }) => {
     }
   };
 
-  const formatTimestamp = (timestamp: string) => {
-    return moment(timestamp).format('DD/MM/YYYY HH:mm');
+  const formatTimestamp = (timestamp: string | undefined) => {
+    if (!timestamp) return 'Unknown time';
+    const momentDate = moment(timestamp);
+    return momentDate.isValid() ? momentDate.format('DD/MM/YYYY HH:mm') : 'Invalid date';
   };
 
   return (
@@ -86,7 +89,7 @@ export const SignalCard: React.FC<SignalCardProps> = ({ signal }) => {
             {signal.recommendation}
           </span>
           <span className={`px-2 py-1 rounded text-xs font-medium ${getRiskProfileColor(signal.riskProfile)}`}>
-            {signal.riskProfile}
+            {signal.riskProfile || 'Unknown'}
           </span>
         </div>
       </div>
@@ -148,15 +151,15 @@ export const SignalCard: React.FC<SignalCardProps> = ({ signal }) => {
         <div className="grid grid-cols-3 gap-4 text-xs">
           <div className="text-center">
             <p className="text-gray-500">ATR%</p>
-            <p className="font-mono font-medium">{signal.atrPct}%</p>
+            <p className="font-mono font-medium">{signal.atrPct ? `${signal.atrPct}%` : 'N/A'}</p>
           </div>
           <div className="text-center">
             <p className="text-gray-500">CMF</p>
-            <p className="font-mono font-medium">{signal.cmf.toFixed(3)}</p>
+            <p className="font-mono font-medium">{signal.cmf !== undefined ? signal.cmf.toFixed(3) : 'N/A'}</p>
           </div>
           <div className="text-center">
             <p className="text-gray-500">OBV Slope</p>
-            <p className="font-mono font-medium">{signal.obvSlope.toFixed(2)}</p>
+            <p className="font-mono font-medium">{signal.obvSlope !== undefined ? signal.obvSlope.toFixed(2) : 'N/A'}</p>
           </div>
         </div>
       </div>

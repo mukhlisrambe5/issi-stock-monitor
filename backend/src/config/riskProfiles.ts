@@ -1,3 +1,5 @@
+import { db } from './database';
+
 export interface RiskProfileParams {
   ATR_PCT_MAX: number;
   CMF_MIN: number;
@@ -89,7 +91,6 @@ export const RISK_PROFILES: Record<string, RiskProfileParams> = {
 
 export const getActiveRiskProfile = (): Promise<{ name: string; params: RiskProfileParams }> => {
   return new Promise((resolve, reject) => {
-    const { db } = require('./database');
     
     db.get(
       'SELECT name, parameters FROM risk_profiles WHERE is_active = 1',

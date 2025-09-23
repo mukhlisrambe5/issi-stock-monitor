@@ -9,11 +9,12 @@ import {
   Calendar,
   AlertCircle,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Settings
 } from 'lucide-react';
 import axios from 'axios';
 
-const API_BASE_URL = 'http://localhost:5000/api';
+const API_BASE_URL = '/api';
 
 interface Signal {
   id: number;
@@ -37,19 +38,54 @@ interface Signal {
 export const Signals: React.FC = () => {
   const [signals, setSignals] = useState<Signal[]>([]);
   const [loading, setLoading] = useState(true);
+  const [clearingSignals, setClearingSignals] = useState(false);
+  const [scanningRealtime, setScanningRealtime] = useState(false);
+  const [autoScanEnabled, setAutoScanEnabled] = useState(false);
+  const [autoScanInterval, setAutoScanInterval] = useState(30); // Default 30 menit
+  const [onlyBestSignal, setOnlyBestSignal] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<'ALL' | 'BUY' | 'SELL'>('ALL');
-  const [filterProfile, setFilterProfile] = useState<string>('ALL');
+  const [filterProfile, setFilterProfile] = useState<string>('STANDAR');
   const [sortBy, setSortBy] = useState<'timestamp' | 'score' | 'ticker'>('timestamp');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalSignals, setTotalSignals] = useState(0);
+  const [lastScanResult, setLastScanResult] = useState<any>(null);
+  const [lastUpdateTime, setLastUpdateTime] = useState<Date | null>(null);
 
   const itemsPerPage = 20;
+
+  // Auto scan interval options
+  const intervalOptions = [
+    { value: 5, label: '5 menit' },
+    { value: 15, label: '15 menit' },
+    { value: 30, label: '30 menit' },
+    { value: 60, label: '1 jam' },
+    { value: 240, label: '4 jam' }
+  ];
 
   useEffect(() => {
     fetchSignals();
   }, [currentPage, sortBy]);
+
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    
+    if (autoScanEnabled) {
+      // Auto scan every configured interval (in minutes)
+      interval = setInterval(() => {
+        if (!scanningRealtime) {
+          scanRealtimeSignals();
+        }
+      }, autoScanInterval * 60 * 1000); // Convert minutes to milliseconds
+    }
+
+    return () => {
+      if (interval) {
+        clearInterval(interval);
+      }
+    };
+  }, [autoScanEnabled, autoScanInterval, scanningRealtime]);
 
   const fetchSignals = async () => {
     try {
@@ -64,10 +100,48 @@ export const Signals: React.FC = () => {
       setSignals(response.data.signals);
       setTotalPages(response.data.pagination.totalPages);
       setTotalSignals(response.data.pagination.total);
+      setLastUpdateTime(new Date());
     } catch (error) {
       console.error('Error fetching signals:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const clearAllSignals = async () => {
+    if (!window.confirm('Are you sure you want to clear all signals? This action cannot be undone.')) {
+      return;
+    }
+    
+    try {
+      setClearingSignals(true);
+      await axios.delete(`${API_BASE_URL}/signals`);
+      console.log('All signals cleared');
+      await fetchSignals(); // Refresh after clearing
+    } catch (error) {
+      console.error('Error clearing signals:', error);
+    } finally {
+      setClearingSignals(false);
+    }
+  };
+
+  const scanRealtimeSignals = async () => {
+    try {
+      setScanningRealtime(true);
+      const response = await axios.post(`${API_BASE_URL}/scan-realtime-signals`, {
+        limit: 30, // Scan first 30 tickers for real-time signals
+        onlyBestSignal: onlyBestSignal
+      });
+      
+      console.log('Real-time scan completed:', response.data);
+      setLastScanResult(response.data);
+      
+      // Refresh signals after scanning
+      await fetchSignals();
+    } catch (error) {
+      console.error('Error scanning real-time signals:', error);
+    } finally {
+      setScanningRealtime(false);
     }
   };
 
@@ -110,21 +184,134 @@ export const Signals: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Trading Signals</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Real-time Trading Signals</h1>
           <p className="mt-1 text-sm text-gray-500">
-            {totalSignals} total signals • {buySignalsCount} BUY • {sellSignalsCount} SELL
+            {totalSignals} real-time signals • {buySignalsCount} BUY • {sellSignalsCount} SELL
+            {autoScanEnabled && <span className="ml-2 text-green-600">• Auto-scan active (every {intervalOptions.find(opt => opt.value === autoScanInterval)?.label})</span>}
+            {lastUpdateTime && <span className="ml-2 text-gray-400">• Updated {lastUpdateTime.toLocaleTimeString()}</span>}
           </p>
         </div>
         
-        <button
-          onClick={() => fetchSignals()}
-          disabled={loading}
-          className="mt-4 sm:mt-0 inline-flex items-center px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 disabled:bg-blue-400 transition-colors duration-200"
-        >
-          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
+        <div className="mt-4 sm:mt-0 flex flex-wrap items-center gap-3">
+          {/* Auto Scan Interval Selector */}
+          <div className="flex items-center space-x-2">
+            <Settings className="h-4 w-4 text-gray-500" />
+            <select
+              value={autoScanInterval}
+              onChange={(e) => setAutoScanInterval(Number(e.target.value))}
+              className="text-sm border border-gray-300 rounded-md px-2 py-1 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              disabled={autoScanEnabled}
+            >
+              {intervalOptions.map(option => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            onClick={() => fetchSignals()}
+            disabled={loading}
+            className="inline-flex items-center px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 disabled:bg-blue-400 transition-colors duration-200"
+          >
+            <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+          
+          <button
+            onClick={clearAllSignals}
+            disabled={clearingSignals}
+            className="inline-flex items-center px-4 py-2 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700 disabled:bg-red-400 transition-colors duration-200"
+          >
+            <AlertCircle className={`h-4 w-4 mr-2 ${clearingSignals ? 'animate-spin' : ''}`} />
+            {clearingSignals ? 'Clearing...' : 'Clear All Signals'}
+          </button>
+
+          <button
+            onClick={scanRealtimeSignals}
+            disabled={scanningRealtime}
+            className="inline-flex items-center px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 disabled:bg-blue-400 transition-colors duration-200"
+          >
+            <TrendingUp className={`h-4 w-4 mr-2 ${scanningRealtime ? 'animate-spin' : ''}`} />
+            {scanningRealtime ? 'Scanning...' : 'Scan Real-time'}
+          </button>
+
+          <button
+            onClick={() => setAutoScanEnabled(!autoScanEnabled)}
+            className={`inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg transition-colors duration-200 ${
+              autoScanEnabled 
+                ? 'bg-green-600 text-white hover:bg-green-700' 
+                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+            }`}
+          >
+            <RefreshCw className={`h-4 w-4 mr-2 ${autoScanEnabled ? 'animate-spin' : ''}`} />
+            Auto-Scan {autoScanEnabled ? `ON (${intervalOptions.find(opt => opt.value === autoScanInterval)?.label})` : 'OFF'}
+          </button>
+
+          <button
+            onClick={() => setOnlyBestSignal(!onlyBestSignal)}
+            className={`inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg transition-colors duration-200 ${
+              onlyBestSignal 
+                ? 'bg-blue-600 text-white hover:bg-blue-700' 
+                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+            }`}
+          >
+            <Filter className={`h-4 w-4 mr-2`} />
+            {onlyBestSignal ? 'Best Signal Only' : 'All Signals'}
+          </button>
+        </div>
       </div>
+
+      {/* Data Source Information */}
+      <div className="bg-blue-50 rounded-lg border border-blue-200 p-4">
+        <div className="flex items-center space-x-2 mb-2">
+          <TrendingUp className="h-5 w-5 text-blue-600" />
+          <span className="text-sm font-medium text-blue-900">Real-time Market Data</span>
+        </div>
+        <p className="text-sm text-blue-800">
+          All signals are generated from live market data sourced from Yahoo Finance, analyzed using technical indicators 
+          including Moving Averages, ATR, CMF, and OBV. Mode: <strong>{onlyBestSignal ? 'Best signal only per ticker' : 'All matching patterns per ticker'}</strong>.
+        </p>
+      </div>
+
+      {/* Last Scan Results */}
+      {lastScanResult && (
+        <div className="bg-blue-50 rounded-lg border border-blue-200 p-4">
+          <div className="flex items-center space-x-2 mb-2">
+            <TrendingUp className="h-5 w-5 text-blue-600" />
+            <span className="text-sm font-medium text-blue-900">Last Real-time Scan Results</span>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+            <div>
+              <span className="text-blue-600 font-medium">Scanned:</span>
+              <span className="ml-1 text-blue-900">{lastScanResult.scannedTickers} tickers</span>
+            </div>
+            <div>
+              <span className="text-blue-600 font-medium">Found:</span>
+              <span className="ml-1 text-blue-900">{lastScanResult.signalsFound} signals</span>
+            </div>
+            <div>
+              <span className="text-blue-600 font-medium">Errors:</span>
+              <span className="ml-1 text-blue-900">{lastScanResult.errors}</span>
+            </div>
+            <div>
+              <span className="text-blue-600 font-medium">Success Rate:</span>
+              <span className="ml-1 text-blue-900">
+                {((lastScanResult.scannedTickers - lastScanResult.errors) / lastScanResult.scannedTickers * 100).toFixed(1)}%
+              </span>
+            </div>
+          </div>
+          {lastScanResult.signalsFound > 0 && (
+            <div className="mt-3">
+              <span className="text-sm text-blue-600 font-medium">New signals: </span>
+              <span className="text-sm text-blue-900">
+                {lastScanResult.signals.map((s: any) => `${s.ticker}(${s.signalType})`).join(', ')}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Filters */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
@@ -200,21 +387,30 @@ export const Signals: React.FC = () => {
         {sortedSignals.length === 0 ? (
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-12 text-center">
             <AlertCircle className="h-16 w-16 text-gray-300 mx-auto mb-4" />
-            <h3 className="text-lg font-medium text-gray-900 mb-2">No signals found</h3>
+            <h3 className="text-lg font-medium text-gray-900 mb-2">No real-time signals found</h3>
             <p className="text-gray-500 mb-4">
-              {searchTerm || filterType !== 'ALL' || filterProfile !== 'ALL'
+              {searchTerm || filterType !== 'ALL' || filterProfile !== 'STANDAR'
                 ? 'Try adjusting your filters or search terms'
-                : 'No trading signals have been generated yet'
-              }
-            </p>
-            {!searchTerm && filterType === 'ALL' && filterProfile === 'ALL' && (
-              <button
-                onClick={() => fetchSignals()}
-                className="inline-flex items-center px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors duration-200"
-              >
-                <RefreshCw className="h-4 w-4 mr-2" />
-                Refresh Signals
-              </button>
+                : 'Start a real-time scan to detect trading opportunities from live market data'
+              }</p>
+            {!searchTerm && filterType === 'ALL' && filterProfile === 'STANDAR' && (
+              <div className="flex justify-center space-x-3">
+                <button
+                  onClick={() => fetchSignals()}
+                  className="inline-flex items-center px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors duration-200"
+                >
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  Refresh Signals
+                </button>
+                <button
+                  onClick={scanRealtimeSignals}
+                  disabled={scanningRealtime}
+                  className="inline-flex items-center px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 disabled:bg-blue-400 transition-colors duration-200"
+                >
+                  <TrendingUp className={`h-4 w-4 mr-2 ${scanningRealtime ? 'animate-spin' : ''}`} />
+                  {scanningRealtime ? 'Scanning...' : 'Start Real-time Scan'}
+                </button>
+              </div>
             )}
           </div>
         ) : (

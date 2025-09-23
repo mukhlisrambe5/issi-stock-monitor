@@ -48,10 +48,16 @@ class NotificationService {
       accessToken: process.env.WHATSAPP_ACCESS_TOKEN || ''
     };
 
-    if (!this.whatsappConfig.phoneNumberId || !this.whatsappConfig.recipient || !this.whatsappConfig.accessToken) {
+    // Check for alternative gateway configuration
+    const gatewayUrl = process.env.WHATSAPP_GATEWAY_URL;
+    const gatewayToken = process.env.WHATSAPP_GATEWAY_TOKEN;
+    
+    if (gatewayUrl && gatewayToken && this.whatsappConfig.recipient) {
+      logger.info('WhatsApp gateway service initialized successfully');
+    } else if (!this.whatsappConfig.phoneNumberId || !this.whatsappConfig.recipient || !this.whatsappConfig.accessToken) {
       logger.warn('WhatsApp configuration missing');
     } else {
-      logger.info('WhatsApp service initialized successfully');
+      logger.info('WhatsApp Business API initialized successfully');
     }
   }
 
@@ -142,6 +148,33 @@ class NotificationService {
   }
 
   private async sendWhatsAppMessage(message: string): Promise<any> {
+    // Try WhatsApp Gateway first (easier setup)
+    const gatewayUrl = process.env.WHATSAPP_GATEWAY_URL;
+    const gatewayToken = process.env.WHATSAPP_GATEWAY_TOKEN;
+    
+    if (gatewayUrl && gatewayToken) {
+      return await this.sendWhatsAppViaGateway(message, gatewayUrl, gatewayToken);
+    }
+    
+    // Fallback to WhatsApp Business API
+    return await this.sendWhatsAppViaBusinessAPI(message);
+  }
+
+  private async sendWhatsAppViaGateway(message: string, gatewayUrl: string, token: string): Promise<any> {
+    const payload = {
+      target: this.whatsappConfig.recipient,
+      message: message
+    };
+
+    return await axios.post(gatewayUrl, payload, {
+      headers: {
+        'Authorization': token,
+        'Content-Type': 'application/json'
+      }
+    });
+  }
+
+  private async sendWhatsAppViaBusinessAPI(message: string): Promise<any> {
     const url = `https://graph.facebook.com/v15.0/${this.whatsappConfig.phoneNumberId}/messages`;
     
     const payload = {
@@ -162,6 +195,15 @@ class NotificationService {
   }
 
   private isWhatsAppConfigured(): boolean {
+    // Check gateway configuration first
+    const gatewayUrl = process.env.WHATSAPP_GATEWAY_URL;
+    const gatewayToken = process.env.WHATSAPP_GATEWAY_TOKEN;
+    
+    if (gatewayUrl && gatewayToken && this.whatsappConfig.recipient) {
+      return true;
+    }
+    
+    // Check Business API configuration
     return Boolean(
       this.whatsappConfig.phoneNumberId &&
       this.whatsappConfig.recipient &&
